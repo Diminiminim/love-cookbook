@@ -226,6 +226,10 @@
                       class=""
                       href="/guides/advanced/threads/"
                     >Threads</a>
+                  </li><li><a
+                      class=""
+                      href="/guides/advanced/meshes/"
+                    >Meshes</a>
                   </li></ul>
 
             </li><li class="group-header">Shaders<ul class="guides"><li><a
@@ -306,7 +310,57 @@
 <div class="markdown-alert markdown-alert-caution"><p class="markdown-alert-title"><svg class="octicon octicon-stop mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>Caution</p><p>This guide is made for LÖVE 12.0! These stencil functions are not available in prior versions.</p>
 </div>
 <p>This chapter will go over <strong>stencils</strong>, which open up a number of advanced drawing techniques. Stencils allow us to only draw (or not draw) certain parts of a shape or texture to the window or active canvas. Similar to real-world stencils, they let us &quot;cut out&quot; only parts of an image, an effect that would be very hard to achieve otherwise.</p>
+<h4 id="in-this-chapter-we-will-learn%3A" tabindex="-1">In this chapter we will learn: <a class="anchor" href="#in-this-chapter-we-will-learn%3A">#</a></h4>
+<ul>
+<li>What a stencil buffer is</li>
+<li>When to use stencils</li>
+<li>How to use <code>setStencilMode</code></li>
+<li>How to use <code>setStencilState</code></li>
+</ul>
+<h2 id="table-of-contents" tabindex="-1">Table of Contents <a class="anchor" href="#table-of-contents">#</a></h2>
+<ul>
+<li><a href="#0-tldr-quick-start">0. TL;DR: Quick Start</a>
+<ul>
+<li><a href="#01-setstencilmode-example">0.1 setStencilMode Example</a></li>
+<li><a href="#02-setstencilstate-example">0.2 setStencilState Example</a></li>
+<li><a href="#03-clearing-the-stencil-buffer">0.3 Clearing the Stencil Buffer</a></li>
+<li><a href="#04-binding-a-canvas-with-stencils-active">0.4 Binding a Canvas with Stencils Active</a></li>
+</ul>
+</li>
+<li><a href="#1-stencil-buffer">1. Stencil Buffer</a></li>
+<li><a href="#2-stencil-compare-modes--culling">2. Stencil Compare Modes &amp; Culling</a></li>
+<li><a href="#3-setstencilmode">3. <code>setStencilMode</code></a>
+<ul>
+<li><a href="#31-usage">3.1 Usage</a>
+<ul>
+<li><a href="#311-choosing-a-stencil-value-1">3.1.1 Choosing a Stencil Value</a></li>
+<li><a href="#312-enabling-stencil-draw-2">3.1.2 Enabling Stencil Draw</a></li>
+<li><a href="#313-enabling-stencil-testing-3">3.1.3 Enabling Stencil Testing</a></li>
+<li><a href="#314-disabling-stencil-testing-4">3.1.4 Disabling Stencil Testing</a></li>
+</ul>
+</li>
+<li><a href="#32-a-working-example">3.2 A Working Example</a></li>
+</ul>
+</li>
+<li><a href="#4-setstencilstate">4. <code>setStencilState</code></a>
+<ul>
+<li><a href="#41-signature">4.1 Signature</a></li>
+<li><a href="#41-stencil-action">4.1 Stencil Action</a></li>
+<li><a href="#42-stencilcomparemode">4.2 StencilCompareMode</a></li>
+<li><a href="#43-setcolormask">4.3 <code>setColorMask</code></a></li>
+<li><a href="#44-a-working-example">4.4 A Working Example</a>
+<ul>
+<li><a href="#441-drawing-to-the-stencil-buffer-and-window-at-the-same-time">4.4.1 Drawing to the Stencil Buffer and Window at the Same Time</a></li>
+<li><a href="#442-testing-against-the-stencil-buffer-while-drawing-to-it">4.4.2 Testing Against the Stencil Buffer While Drawing to It</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li><a href="#5-example-game">5. Example Game</a></li>
+</ul>
+<hr>
 <h1 id="0.-tl%3Bdr%3A-quick-start" tabindex="-1">0. TL;DR: Quick Start <a class="anchor" href="#0.-tl%3Bdr%3A-quick-start">#</a></h1>
+<h4 id="%5Bclick-here-to-skip-to-section-1-of-this-chapter%5D" tabindex="-1"><a href="#1-stencil-buffer">[click here to skip to section 1 of this chapter]</a> <a class="anchor" href="#%5Bclick-here-to-skip-to-section-1-of-this-chapter%5D">#</a></h4>
 <p>For those without enough time to read this entire chapter, or people returning for reference purposes, below are example usages of the stencil-related functions in LÖVE 12.</p>
 <p><strong>It is expected that first-time readers will not understand what is going on in these examples</strong>, as the rest of this chapter will build the knowledge needed to fully understand them.</p>
 <h2 id="0.1-setstencilmode-example" tabindex="-1">0.1 <code>setStencilMode</code> Example <a class="anchor" href="#0.1-setstencilmode-example">#</a></h2>

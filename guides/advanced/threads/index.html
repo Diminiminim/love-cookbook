@@ -12,20 +12,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Threads</title>
 <meta name="title" content="Threads">
-<meta name="author" content="">
-<meta name="description" content="Not yet written: contribute to this page on GitHub.">
+<meta name="author" content="clemapfel">
+<meta name="description" content="In this chapter, we'll learn how to use Threads, which allow for running separate Lua programs at the same time. This is not a guide on parallel programming in general, but it does introduce concepts relevant to LÖVE specifically for readers who may be unfamiliar with the topic.">
 <meta name="generator" content="eleventy">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://love2d.recipes/guides/advanced/threads/">
 <meta property="og:locale" content="en_US">
 <meta property="og:title" content="Threads">
-<meta property="og:description" content="Not yet written: contribute to this page on GitHub.">
+<meta property="og:description" content="In this chapter, we'll learn how to use Threads, which allow for running separate Lua programs at the same time. This is not a guide on parallel programming in general, but it does introduce concepts relevant to LÖVE specifically for readers who may be unfamiliar with the topic.">
 <meta property="og:image" content="https://love2d.recipes/assets/logo.png">
 <meta property="og:image:alt" content="LÖVE Cookbook">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:url" content="https://love2d.recipes/guides/advanced/threads/">
 <meta name="twitter:title" content="Threads">
-<meta name="twitter:description" content="Not yet written: contribute to this page on GitHub.">
+<meta name="twitter:description" content="In this chapter, we'll learn how to use Threads, which allow for running separate Lua programs at the same time. This is not a guide on parallel programming in general, but it does introduce concepts relevant to LÖVE specifically for readers who may be unfamiliar with the topic.">
 <meta name="twitter:image" content="https://love2d.recipes/assets/logo.png">
 <meta name="twitter:image:alt" content="LÖVE Cookbook">
 <link rel="canonical" href="https://love2d.recipes/guides/advanced/threads/">
@@ -226,6 +226,10 @@
                       class="active"
                       href="/guides/advanced/threads/"
                     >Threads</a>
+                  </li><li><a
+                      class=""
+                      href="/guides/advanced/meshes/"
+                    >Meshes</a>
                   </li></ul>
 
             </li><li class="group-header">Shaders<ul class="guides"><li><a
@@ -302,7 +306,812 @@
   <h1 class="title">Threads</h1>
 </header>
 
-<p>Not yet written: contribute to this page on <a href="https://github.com/Diminim/love-cookbook">GitHub</a>.</p>
+<p>In this chapter, we'll learn how to use <strong>Threads</strong>, which allow for running separate Lua programs at the same time. This is not a guide on parallel programming in general, but it does introduce concepts relevant to LÖVE specifically for readers who may be unfamiliar with the topic.</p>
+<p>Because Lua does not support threading in any way, LÖVE implements internally. This was necessary, as threading is vital to modern high-performance game engines. Because of their bespoke nature, LÖVE threads come with heavy restrictions when compared to languages such as <a href="https://cppreference.com/">C++</a> or <a href="https://docs.julialang.org/en/v1/">Julia</a>. In return, using (and learning to use) LÖVE threads is much simpler than it would be in that language. This allows users with very little or no experience in parallel programming to still achieve relevant performance gains in their games. This chapter is aimed at that audience.</p>
+<h4 id="in-this-chapter-we-will-learn%3A" tabindex="-1">In this chapter we will learn: <a class="anchor" href="#in-this-chapter-we-will-learn%3A">#</a></h4>
+<ul>
+<li>What a thread is</li>
+<li>Nomenclature around threads such as <em>concurrency</em>, <em>asynchronicity</em>, <em>main</em>, <em>worker</em>, <em>channel</em>, and <em>synchronization</em></li>
+<li>Why concurrency is non-deterministic</li>
+<li>How to create a thread</li>
+<li>How to transmit data between threads</li>
+<li>How to implement a fully functioning thread pool</li>
+<li>How to safely close a thread</li>
+</ul>
+<hr>
+<h2 id="table-of-contents" tabindex="-1">Table of Contents <a class="anchor" href="#table-of-contents">#</a></h2>
+<ul>
+<li><a href="#10-what-is-a-thread">1.0 What is a Thread?</a></li>
+<li><a href="#11-glossary-creating-a-thread">1.1 Glossary, Creating a Thread</a></li>
+<li><a href="#12-scheduling">1.2 Scheduling</a></li>
+<li><a href="#13-sharing-memory">1.3 Sharing Memory</a></li>
+<li><a href="#20-channels-and-synchronizations">2.0 Channels and Synchronizations</a>
+<ul>
+<li><a href="#201-creating-an-unnamed-channel">2.0.1 Creating an Unnamed Channel</a></li>
+<li><a href="#202-creating-a-named-channel">2.0.2 Creating a Named Channel</a></li>
+</ul>
+</li>
+<li><a href="#21-transmitting-data">2.1 Transmitting Data</a></li>
+<li><a href="#22-allowed-data-types">2.2 Allowed Data Types</a></li>
+<li><a href="#23-common-use-cases-for-thread">2.3 Common Use Cases for Thread</a></li>
+<li><a href="#30-a-practical-example">3.0 A Practical Example</a></li>
+<li><a href="#40-addendum">4.0 Addendum</a>
+<ul>
+<li><a href="#41-using-a-channel-as-a-mutex">4.1 Using a Channel as a Mutex</a></li>
+<li><a href="#42-sharing-ffi-memory">4.2 Sharing FFI Memory</a></li>
+</ul>
+</li>
+</ul>
+<hr>
+<h1 id="1.0-what-is-a-thread%3F" tabindex="-1">1.0 What is a Thread? <a class="anchor" href="#1.0-what-is-a-thread%3F">#</a></h1>
+<p>Every computer has a <strong>CPU</strong>, which is the physical chip on the motherboard that does all the computation. Modern CPUs have multiple <strong>cores</strong>. We can think of cores as their own separate tiny CPUs, even though they have access to the same memory, called <strong>RAM</strong>, and run right next to each other. Multi-core CPUs exhibit <strong><a href="https://en.wikipedia.org/wiki/Parallel_computing">true parallelism</a></strong>, which means that two computations can happen on the same CPU, on different cores, at literally the same instant in time. Programs running on multiple cores at once are called <strong><a href="https://en.wikipedia.org/wiki/Concurrency_(computer_science)">non-concurrenct</a></strong>. This is in opposition to <strong><a href="https://en.wikipedia.org/wiki/Preemption_(computing)">concurrency</a></strong>, which is what normal Lua code (and Luas native <code>coroutines</code>) are. We need LÖVE if we want true parallelism, we cannot achieve it with just Lua.</p>
+<h1 id="1.1-glossary%2C-creating-a-thread" tabindex="-1">1.1 Glossary, Creating a Thread <a class="anchor" href="#1.1-glossary%2C-creating-a-thread">#</a></h1>
+<p>From this point onward, when we say &quot;thread&quot;, we mean a truly <em>asynchronous</em> (non-concurrent) thread object, created via <code>love.Thread</code>. When we say &quot;routine&quot;, we mean a concurrently running program, which Lua's <code>coroutine</code> falls into. For this chapter, not all &quot;routines&quot; are Lua coroutines, a regular Lua script will also be called a routine.</p>
+<ul>
+<li>Threads are asynchronous, routines are synchronous</li>
+<li>Threads run non-concurrently, routines run concurrently</li>
+<li>Threads exhibit parallelism, routines do not</li>
+</ul>
+<div class="markdown-alert markdown-alert-note"><p class="markdown-alert-title"><svg class="octicon octicon-info mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>Note</p><p>Confusingly, Lua itself calls it's coroutines &quot;threads&quot;. If we do <code>print(type(coroutine.create())</code>, Lua will print the string &quot;thread&quot;. Despite this, <strong>coroutines are not true threads</strong>.</p>
+</div>
+<p>With the definitions out of the way, let's create a thread along with a routine, and just see what happens:</p>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create a thread, its code is a multi-line string</span>
+<span class="token keyword">local</span> thread <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">[[
+    local args = ...
+    print("Thread says: ", ...);
+    print("\n")
+]]</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- start the  thread</span>
+thread<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span><span class="token string">"hello"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- create a routine</span>
+<span class="token keyword">local</span> routine <span class="token operator">=</span> <span class="token keyword">function</span><span class="token punctuation">(</span><span class="token punctuation">...</span><span class="token punctuation">)</span>
+    <span class="token keyword">local</span> args <span class="token operator">=</span> <span class="token punctuation">...</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"Routine says: "</span><span class="token punctuation">,</span> <span class="token punctuation">...</span><span class="token punctuation">)</span><span class="token punctuation">;</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"\n"</span><span class="token punctuation">)</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">-- start the routine</span>
+<span class="token function">routine</span><span class="token punctuation">(</span><span class="token string">"begone"</span><span class="token punctuation">)</span>
+</code></pre>
+<pre><code>Thread says: Routine says: 		begonehello
+</code></pre>
+<p>Before we get to this very weird output, let's first do a code walk. First, we created a <code>love.Thread</code> using its constructor <code>love.thread.newThread</code>, which either takes a filename (such as <code>common/player/player_thread.lua</code>), or a multi-line string as the first argument. The <strong>thread is idle when created</strong>, we have to start it manually using <code>start</code>. This member function can optionally take a number of arguments that are then forwarded to the thread, accessible via <code>...</code> inside the threads code, as shown. We provided the string <code>&quot;hello&quot;</code> as the argument for <code>start</code>.</p>
+<p>For comparison, we also create a Lua function - which is a routine by definition. Then, to &quot;start&quot; the routine, we simply call the function <code>routine(&quot;begone&quot;)</code>, providing <code>&quot;begone&quot;</code> as the argument.</p>
+<p>The output above is not a typo or malformatted. It is the the actual console output that the above program <em>can</em> exhibit. Why is that? And why &quot;can&quot;, why does it not always print the same thing?</p>
+<p>When we run a Lua program, it is ran in what we will call the &quot;main&quot; thread, or <strong>main</strong>. Any other thread we will call a <strong>worker</strong>. Note that both main and all workers are threads. All programs, including LÖVE, run in the main thread by default. In this situation, there is only a single thread, main, and therefore no concurrency is exhibited. Any program not using threads still runs in one thread: main.</p>
+<p>Once we have a thread in additiona to main, they will run concurrently with each other, meaning the CPU is capable of performing operations as instructed by main and worker at the same time. However, within the same theads, execution is synchronous.</p>
+<p>With this in mind, let's try to understand why we see the above output. We started a worker, <code>thread</code>. From this point onwards, this worker will run through it's code. Right after starting worker from main, we continue executing code in main. the CPU is running through both <code>routine</code> in main and <code>thread</code> in the worker <strong>concurrently</strong>. While main is printing <code>Routine says: &quot;begone&quot;</code>, <code>thread</code> is printing <code>Thread says: hello</code>. Both objects push letters to the operating systems console, resulting in the The two <code>print</code>s output to become interleaved.</p>
+<p>If we run the above program again, most of the time it will behave as expected, printing:</p>
+<pre><code>True Thread says: hello
+Fake Thread says: begone
+</code></pre>
+<p>But sometimes also</p>
+<pre><code>True Thread says: hello
+Fake Thread says: begone
+</code></pre>
+<p>Why can the order be different? Let's run another experiment:</p>
+<h2 id="1.2-scheduling" tabindex="-1">1.2 Scheduling <a class="anchor" href="#1.2-scheduling">#</a></h2>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token keyword">local</span> code <span class="token operator">=</span> <span class="token string">[[
+    local n, name = ...
+    for i = 1, n do
+        io.write(name) -- write to stdout without a newline
+    end
+]]</span>
+
+<span class="token keyword">local</span> threadA <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span>code<span class="token punctuation">)</span>
+<span class="token keyword">local</span> threadB <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span>code<span class="token punctuation">)</span>
+
+<span class="token comment">-- start all threads</span>
+<span class="token keyword">local</span> n_calls <span class="token operator">=</span> <span class="token number">20</span>
+threadA<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span>n_calls<span class="token punctuation">,</span> <span class="token string">"A"</span><span class="token punctuation">)</span> <span class="token comment">-- print 20 As</span>
+threadB<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span>n_calls<span class="token punctuation">,</span> <span class="token string">"B"</span><span class="token punctuation">)</span> <span class="token comment">-- print 20 Bs</span>
+</code></pre>
+<p>Here we create two workes, one that prints <code>A</code> twenty times, and one that prints <code>B</code> twenty times. We start both as closely together in time as we can from main. After wards, main has nothing to do but LÖVE keeps running. Next to main, both workers start printing their letters.</p>
+<p>Running the above program four times, it prints the following, where each run is a separate invocation of the above Lua script:</p>
+<pre><code>AAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBBBB
+</code></pre>
+<pre><code>AAAAAAAAAAAAAAABABAABBBABABBBBBBBBBBBBBB
+</code></pre>
+<pre><code>ABABABABBAAABBABBABBBABBABABABAAAAAAABBB
+</code></pre>
+<pre><code>BBBBBBBBBBBBBBBBBBBBAAAAAAAAAAAAAAAAAAAA
+</code></pre>
+<p>Clearly both threads exhibit concurrency and the output is interleaved as before, but why is the order different every time we run the program?</p>
+<p>While the CPU <em>can</em> run things at exactly the same instance in time, it does not always do so. Which core gets which operations is up to a lot of fancy technology, including the <strong>CPU <a href="https://en.wikipedia.org/wiki/Scheduling_(computing)">scheduler</a></strong>. This is a component of the chipset firmware which basically does the following task: when given a list of instructions, choose which instruction should run on which core, at what time, in what order. On multi-core CPUs, which core is chosen for which instruction is entirely <strong>non-deterministic</strong>. We, as programmers, cannot choose and have no way to influence which core which worker runs on. This is one of the main challenges with parallel computing, as it can make debugging a nightmare. If our program exhibits a bug 1% of the time we run it depending on the scheduler order, then there is no way to reproduce a certain <a href="https://en.wikipedia.org/wiki/Out-of-order_execution">order of operations</a> to trigger that 1% bug every time. We need to rely on our skill, experience, and diligent testing to verify a program will run correctly 100% of the time - even in parallel.</p>
+<h2 id="1.3-sharing-memory" tabindex="-1">1.3 Sharing Memory <a class="anchor" href="#1.3-sharing-memory">#</a></h2>
+<p>So far, we let LÖVE compile a Lua program from a string. So far, the workers routines were completely self-contained. They may have been printing to the same console, but they weren't interacting with each other in any way. What happens when we <em>share</em> code between main and a worker? Let's create two new files <code>module.lua</code>, and <code>worker.lua</code>:</p>
+<div class="markdown-alert markdown-alert-tip"><p class="markdown-alert-title"><svg class="octicon octicon-light-bulb mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z"></path></svg>Tip</p><p>From this point onwards, snippets are all <strong>separate files</strong>. The filename is printed in larger font above each snippet. If we want to run the following code ourselves for example, we need to create three separate new files <code>module.lua</code>, <code>worker.lua</code>, and <code>main.lua</code>, then paste the snippets' content into their respective Lua script.</p>
+</div>
+<h5 id="module.lua" tabindex="-1"><code>module.lua</code> <a class="anchor" href="#module.lua">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create a global module</span>
+<span class="token keyword">if</span> Module <span class="token operator">==</span> <span class="token keyword">nil</span> <span class="token keyword">then</span> Module <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span> <span class="token keyword">end</span>
+Module<span class="token punctuation">.</span>initialized <span class="token operator">=</span> <span class="token keyword">false</span>
+
+<span class="token comment">-- add an initialize function</span>
+<span class="token keyword">function</span> Module<span class="token punctuation">.</span><span class="token function">initialize</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token comment">-- print notice to the console</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"main: initialized module\n"</span><span class="token punctuation">)</span>
+  
+    <span class="token comment">-- set the module-wide, global `initialized`</span>
+    Module<span class="token punctuation">.</span>initialized <span class="token operator">=</span> <span class="token keyword">true</span>
+<span class="token keyword">end</span>
+</code></pre>
+<h5 id="worker.lua" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- check the globla Module.initialize</span>
+<span class="token keyword">if</span> <span class="token keyword">not</span> Module<span class="token punctuation">.</span>initialized <span class="token keyword">then</span>
+    <span class="token comment">-- if not initialized, do it from `worker.lua`</span>
+    Module<span class="token punctuation">.</span><span class="token function">initialize</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+  
+    <span class="token comment">-- print notice that worker did the initialization</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"worker: initialized module\n"</span><span class="token punctuation">)</span>
+<span class="token keyword">else</span>
+    <span class="token comment">-- otherwise print that worker did not need to call `initialize`</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"worker: module already initialized\n"</span><span class="token punctuation">)</span>
+<span class="token keyword">end</span>
+</code></pre>
+<h5 id="main.lua" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span>require <span class="token string">"module"</span> <span class="token comment">-- load "module.lua"</span>
+<span class="token function">assert</span><span class="token punctuation">(</span>Module <span class="token operator">~=</span> <span class="token keyword">nil</span><span class="token punctuation">)</span> <span class="token comment">-- passes, module is now a global</span>
+
+<span class="token comment">-- create a thread, loads `worker.lua`</span>
+<span class="token keyword">local</span> thread <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"worker.lua"</span><span class="token punctuation">)</span>
+thread<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- start the thread</span>
+</code></pre>
+<p>Here, we create a global table <code>Module</code> that is supposed to be shared among all files. We then create a single worker using a file instead of a string this time, then start it. The intended behavior is for the worker to initialize the module in main.</p>
+<p>What will this print?</p>
+<pre><code>Error in Thread error (Thread: 0x0198dc22eef0)
+
+worker.lua:1: attempt to index global 'Module' (a nil value)
+stack traceback:
+	worker.lua:1: in main chunk
+</code></pre>
+<p>We actually get an error. The code in the worker throws because <code>Module</code> is undefined. This is because of one of the major limitations of threads in LÖVE: threads <strong>cannot share memory with each other</strong>. More specifically, any object available in a worker's scope will not be available in any other thread, including main.</p>
+<p>We may think that the simple fix is to manually include the module for each thread:</p>
+<h5 id="worker.lua-1" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua-1">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span>require <span class="token string">"module"</span> <span class="token comment">-- include the module in worker scope</span>
+<span class="token keyword">if</span> <span class="token keyword">not</span> Module<span class="token punctuation">.</span>initialized <span class="token keyword">then</span>
+    Module<span class="token punctuation">.</span><span class="token function">initialize</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"worker: initialized module\n"</span><span class="token punctuation">)</span>
+<span class="token keyword">else</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"worker: module already initialized\n"</span><span class="token punctuation">)</span>
+<span class="token keyword">end</span>
+</code></pre>
+<h5 id="main.lua-1" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-1">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create the worker</span>
+<span class="token keyword">local</span> thread <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"worker.lua"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- start the worker</span>
+thread<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- wait for the worker to finish</span>
+<span class="token keyword">while</span> <span class="token keyword">true</span> <span class="token keyword">do</span>
+    <span class="token keyword">if</span> <span class="token keyword">not</span> thread<span class="token punctuation">:</span><span class="token function">isRunning</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">then</span>
+        <span class="token keyword">break</span>
+    <span class="token keyword">else</span>
+        love<span class="token punctuation">.</span>timer<span class="token punctuation">.</span><span class="token function">sleep</span><span class="token punctuation">(</span><span class="token number">1</span> <span class="token operator">/</span> <span class="token number">60</span><span class="token punctuation">)</span> <span class="token comment">-- sleep main for 1/60s</span>
+    <span class="token keyword">end</span> 
+<span class="token keyword">end</span>
+
+<span class="token function">assert</span><span class="token punctuation">(</span>thread<span class="token punctuation">:</span><span class="token function">isRunning</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">==</span> <span class="token keyword">false</span><span class="token punctuation">)</span> <span class="token comment">-- passes, thread is done</span>
+
+require <span class="token string">"module"</span> <span class="token comment">-- include the module in main scope</span>
+<span class="token keyword">if</span> <span class="token keyword">not</span> Module<span class="token punctuation">.</span>initialized <span class="token keyword">then</span>
+    Module<span class="token punctuation">.</span><span class="token function">initialize</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"main: initialized module\n"</span><span class="token punctuation">)</span>
+<span class="token keyword">else</span>
+    <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"main: module already initialized\n"</span><span class="token punctuation">)</span>
+<span class="token keyword">end</span>
+</code></pre>
+<p>Where we used <code>thread:isRunning</code> to check if the thread is currently mid-execution, and <code>love.timer.sleep</code> to wait one frame before checking again.</p>
+<div class="markdown-alert markdown-alert-caution"><p class="markdown-alert-title"><svg class="octicon octicon-stop mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>Caution</p><p><code>love.timer.sleep</code> causes main to do nothing for one frame, then check again if the thread is running every loop iteration. This technique is called a <a href="https://en.wikipedia.org/wiki/Busy_waiting"><em>busy waiting</em></a> and <strong>is not recommended in any situation</strong>. It pauses main completely, making it unable to do anything but wait. cause the game to freeze for that duration. If don't <code>sleep</code> at all, main will spike the CPU core usage to 100%, as it checks as often as possible, doing as many while loop iterations as it can. We will learn a much better solution later in this chapter, but for now this is a crude way to &quot;wait&quot; for a thread to be done.</p>
+</div>
+<p>Now that we have included the module manually in the worker, will the worker be able to access the module? It prints:</p>
+<pre><code>main: initialized module
+worker: initialized module
+</code></pre>
+<p>We see that this time the strings are not interleaved, so our crude synchronization worked. However, we see that both the worker and main encountered an uninitialized module. This means the global variable <code>Module</code> <em>exists twice</em>, entirely separately in both main's and the worker's scope. <strong>Threads do not share memory, they do not share globals</strong>. They don't even share <code>require</code>d modules. Any two threads, be it two workers, or a worker and main, are completely separate environments.</p>
+<p><em>Nothing</em> is shared, not even LÖVE modules:</p>
+<h5 id="worker.lua-2" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua-2">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"thread will sleep"</span><span class="token punctuation">)</span>
+love<span class="token punctuation">.</span>timer<span class="token punctuation">.</span><span class="token function">sleep</span><span class="token punctuation">(</span>love<span class="token punctuation">.</span>math<span class="token punctuation">.</span><span class="token function">random</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token comment">-- sleep between 0 and 1 seconds</span>
+<span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"thread woke back up"</span><span class="token punctuation">)</span>
+</code></pre>
+<h5 id="main.lua-2" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-2">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token keyword">local</span> thread <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"worker.lua"</span><span class="token punctuation">)</span>
+thread<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- wait for the thread to finish</span>
+<span class="token keyword">while</span> <span class="token keyword">true</span> <span class="token keyword">do</span>
+    <span class="token keyword">if</span> <span class="token keyword">not</span> thread<span class="token punctuation">:</span><span class="token function">isRunning</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">then</span>
+        <span class="token keyword">break</span>
+    <span class="token keyword">else</span>
+        love<span class="token punctuation">.</span>timer<span class="token punctuation">.</span><span class="token function">sleep</span><span class="token punctuation">(</span><span class="token number">1</span> <span class="token operator">/</span> <span class="token number">60</span><span class="token punctuation">)</span>
+    <span class="token keyword">end</span>
+<span class="token keyword">end</span>
+</code></pre>
+<p>Running this, it throws</p>
+<pre><code>thread will sleep
+Error in Thread error (Thread: 0x0249f182f3e0)
+
+worker.lua:2: attempt to index field 'timer' (a nil value)
+stack traceback:
+</code></pre>
+<p><code>love.timer</code> is not available in <code>worker.lua</code>. For any thread other than main, we need to manually include the LÖVE modules like this:</p>
+<pre><code class="language-lua"><span data-attrs=""></span>require <span class="token string">"love.timer"</span> <span class="token comment">-- manually include timer</span>
+require <span class="token string">"love.math"</span>  <span class="token comment">-- manually inlcude math</span>
+
+<span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"thread will sleep"</span><span class="token punctuation">)</span>
+love<span class="token punctuation">.</span>timer<span class="token punctuation">.</span><span class="token function">sleep</span><span class="token punctuation">(</span>love<span class="token punctuation">.</span>math<span class="token punctuation">.</span><span class="token function">random</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+<span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"thread woke back up"</span><span class="token punctuation">)</span>
+</code></pre>
+<pre><code>thread will sleep
+thread woke back up
+</code></pre>
+<p>Any module other than <code>love.thread</code> itself must be included manually in worker scope.</p>
+<div class="markdown-alert markdown-alert-warning"><p class="markdown-alert-title"><svg class="octicon octicon-alert mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"></path></svg>Warning</p><p>Not all LÖVE modules are available in workers. Most of <code>love.graphics</code> and <code>love.window</code> is unable to be used at all. This <strong>includes creating textures, drawing to canvases, or to the window</strong>. Any kind of drawing, graphics-state, or window manipulation from within a worker is impossible in LÖVE 12.0 and all earlier versions.</p>
+</div>
+<hr>
+<h2 id="2.0-channels-and-synchronizations" tabindex="-1">2.0 Channels and Synchronizations <a class="anchor" href="#2.0-channels-and-synchronizations">#</a></h2>
+<p>Since threads have completely separate Lua environments, if they truly have no way to interface with each other, wouuldn't they be close to useless.? Luckily, LÖVE <em>does</em> provide a mechanism to at least <strong>send data back and forth between threads</strong>: <a href="https://love2d.org/wiki/Channel"><code>love.Channel</code></a>.</p>
+<p>To access a channel from main or a worker, we can either share it using the varargs at the top of the thread's file (cf. <a href="#11-glossary-creating-a-thread">Section 1.1</a>)), or we can use <code>love.thread.getChannel</code>, which creates a new named channel if it does not yet exist. If does exit, <code>getChannel</code> retrieves it without reinitializing.</p>
+<h3 id="2.0.1-creating-an-unnamed-channel" tabindex="-1">2.0.1 Creating an Unnamed Channel <a class="anchor" href="#2.0.1-creating-an-unnamed-channel">#</a></h3>
+<h6 id="main.lua-3" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-3">#</a></h6>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create two unnamed channels</span>
+<span class="token keyword">local</span> main2worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newChannel</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">local</span> worker2main <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newChannel</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- create a thread</span>
+<span class="token keyword">local</span> worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"worker.lua"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- transmit the channels using `start` varargs</span>
+worker<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span>main2worker<span class="token punctuation">,</span> worker2main<span class="token punctuation">)</span>
+</code></pre>
+<h5 id="worker.lua-3" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua-3">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token keyword">local</span> main2worker<span class="token punctuation">,</span> worker2main <span class="token operator">=</span> <span class="token punctuation">...</span> <span class="token comment">-- get the two channels from `start`</span>
+
+<span class="token comment">-- use channels after this point</span>
+<span class="token function">assert</span><span class="token punctuation">(</span>main2worker<span class="token punctuation">:</span><span class="token function">typeOf</span><span class="token punctuation">(</span><span class="token string">"Channel"</span><span class="token punctuation">)</span> <span class="token keyword">and</span> worker2main<span class="token punctuation">:</span><span class="token function">typeOf</span><span class="token punctuation">(</span><span class="token string">"Channel"</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+</code></pre>
+<h3 id="2.0.2-creating-a-named-channel" tabindex="-1">2.0.2 Creating a Named Channel <a class="anchor" href="#2.0.2-creating-a-named-channel">#</a></h3>
+<h6 id="main.lua-4" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-4">#</a></h6>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create two named channels</span>
+<span class="token keyword">local</span> main2worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"main2worker"</span><span class="token punctuation">)</span>
+<span class="token keyword">local</span> worker2main <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"worker2main"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- create a thread</span>
+<span class="token keyword">local</span> worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"worker.lua"</span><span class="token punctuation">)</span>
+worker<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- start called without varargs this time</span>
+</code></pre>
+<h5 id="worker.lua-4" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua-4">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- retrieve the channels by name, they already exist</span>
+<span class="token keyword">local</span> main2worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"main2worker"</span><span class="token punctuation">)</span>
+<span class="token keyword">local</span> worker2main <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"worker2main"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- use channels after this point</span>
+<span class="token function">assert</span><span class="token punctuation">(</span>main2worker<span class="token punctuation">:</span><span class="token function">typeOf</span><span class="token punctuation">(</span><span class="token string">"Channel"</span><span class="token punctuation">)</span> <span class="token keyword">and</span> worker2main<span class="token punctuation">:</span><span class="token function">typeOf</span><span class="token punctuation">(</span><span class="token string">"Channel"</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+</code></pre>
+<h2 id="2.1-transmitting-data" tabindex="-1">2.1 Transmitting Data <a class="anchor" href="#2.1-transmitting-data">#</a></h2>
+<p>Now that we have our channels accessible in both main and the worker, we can send data between them using <code>Channel:push</code>. We will call these pieces of data a <strong>&quot;message&quot;</strong> for reasons that will become obvious later.</p>
+<p>We can retrieve messages using <code>demand</code>, which <strong>will sleep the current thread (main or a worker) until a message is found and retrieved</strong>, or <code>pop</code>, which <strong>does not sleep</strong> the current thread. Pop returns <code>nil</code> if the channel currently has no messages.</p>
+<p>In the following code example, we will add a label to each section which will make it easier to discuss:</p>
+<h6 id="main.lua-5" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-5">#</a></h6>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- [MAIN_A] start main, initialize two channels and a worker</span>
+<span class="token keyword">local</span> main2worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"main2worker"</span><span class="token punctuation">)</span>
+<span class="token keyword">local</span> worker2main <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"worker2main"</span><span class="token punctuation">)</span>
+
+<span class="token keyword">local</span> worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"worker.lua"</span><span class="token punctuation">)</span>
+worker<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- [MAIN_B] send a message from main to worker</span>
+main2worker<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token string">"do you copy, over"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- [MAIN_C] wait to receive a message from the worker</span>
+<span class="token keyword">local</span> message <span class="token operator">=</span> worker2main<span class="token punctuation">:</span><span class="token function">demand</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- main will halt execution here</span>
+
+<span class="token comment">-- [MAIN_D] message arrived, use it</span>
+<span class="token function">assert</span><span class="token punctuation">(</span>message <span class="token operator">==</span> <span class="token string">"roger"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- [MAIN_E] exit main</span>
+</code></pre>
+<h5 id="worker.lua-5" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua-5">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- [WORKER_A] start worker execution</span>
+<span class="token keyword">local</span> main2worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"main2worker"</span><span class="token punctuation">)</span>
+<span class="token keyword">local</span> worker2main <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"worker2main"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- [WORKER_B] wait to receive a message from main to worker</span>
+<span class="token keyword">local</span> message <span class="token operator">=</span> main2worker<span class="token punctuation">:</span><span class="token function">demand</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- worker will halt execution here</span>
+
+<span class="token comment">-- [WORKER_C] message arrived, use it</span>
+<span class="token function">assert</span><span class="token punctuation">(</span><span class="token function">type</span><span class="token punctuation">(</span>message<span class="token punctuation">)</span> <span class="token operator">==</span> <span class="token string">"string"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- [WORKER_D] send a message from worker to main</span>
+worker2main<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token string">"roger"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- [WORKER_E] exit worker</span>
+</code></pre>
+<p>We will trace through this carefully, as understanding the expected order of execution here is crucial. First, we notice that we have two <strong>blocking calls</strong>, using <code>demand</code>.</p>
+<p>A blocking call will completely halt execution of that thread, just like <code>love.timer.sleep</code> would. Except instead of a hardcoded duration, the thread will automatically exit sleep the moment a message arrives.</p>
+<p>Because the sleeping part works just like <code>love.timer.sleep</code>, if we do <code>demand</code> in main for a duration longer than a frame, <strong>our game will completely freeze until a message is retrieved</strong>. If we <code>demand</code> inside a worker, that worker will also freeze until a message comes in. However this does not affect main in any way, and thus does not affect our game's framerate. Main and worker are completely separate, if worker sleeps, main does not need to aswell. If we accidentally <code>demand</code> in main with no message coming in, our game could completely lock up. The user's OS will event prompt them to kill the process, as it thinks our game has just crashed or frozen. For reasons like this, working with threads can be dangerous - even in LÖVE. <code>demand</code>ing in main should be done with the utmost care, almost always main should  <code>pop</code>, checking every frame if a message has arrived, as opposed to sleeping forever until one does. <code>pop</code> returns immediately, and if this message i <code>nil</code>, we simply continue with the rest of the game logic that frame, trying to <code>pop</code> again next frame.</p>
+<p>Back to our code example, this is the general program flow:</p>
+<pre><code>MAIN_A: start main
+MAIN_B: send main->worker ("do you copy")
+MAIN_C: wait for worker->main ("roger")
+
+WORKER_A: start worker
+WORKER_B: wait for main->worker ("do you copy")
+WORKER_C: receive main->worker ("do you copy")
+WORKER_D: send worker->main ("roger")
+WORKED_E: exit
+
+MAIN_D: receive worker->main ("roger")
+MAIN_E: exit
+</code></pre>
+<p>While this is how we conceptualize the above program, remember that <strong>we cannot guarantee order between threads</strong>. The above <em>could</em> run in the following order:</p>
+<pre><code>MAIN_A: start main
+WORKER_A: start worker
+WORKER_B: wait for main->worker message
+MAIN_B: send main->worker
+MAIN_C: wait for worker->main
+WORKER_C: receives main->worker
+WORKER_D: send worker->main
+MAIN_D: receives worker->main
+WORKED_E: exits
+MAIN_E: exits
+</code></pre>
+<p>Or any other permutation, as long as <code>MAIN_A</code> comes before <code>MAIN_B</code>, and <code>MAIN_C</code>, and, separately, <code>WORKER_A</code> comes before <code>WORKER_B</code>, <code>WORKER_C</code> etc. Inside the same threads, execution is non-concurrent.</p>
+<p>While this is just like our <code>AABABAB</code> example before, with this blocking setup utilizing <code>demand</code>, we can actually guarantee one thing in terms of order. The worker will wait for a message to come in before exiting, and main will wait for a message to come back before exiting. This pattern is well-suited and idiomatic <strong>synchronization</strong>: we made sure both main and worker at least read each others messages and used them (<code>assert</code> above). Both of these are guaranteed to happen before main exits. <code>Channel</code> is the only method for synchronization in LÖVE. It is powerful enough to create some semi-sophisticated systems, as we will see in section 3.</p>
+<h2 id="2.2-allowed-data-types" tabindex="-1">2.2 Allowed Data Types <a class="anchor" href="#2.2-allowed-data-types">#</a></h2>
+<p>So far we only send strings between threads. One huge limitation on <code>Channel</code>s is that the type of data we are allowed to send between threads is limited in the following way:</p>
+<p>Data can only be transmitted if it is a <code>string</code>, <code>boolean</code>, <code>number</code>, a <code>love.Object</code>, <code>nil</code>, or a <code>table</code> that only contain <code>strings</code>, <code>boolean</code>s, <code>number</code>s or <code>love.Object</code>s. This means we <strong>cannot send functions</strong>, and we <strong>cannot send tables that contain functions</strong> between threads. This rules out most OOP-based Lua objects which may contain functions as members. Other examples of types of data we cannot send are <code>userdata</code>, <code>coroutine</code>s, and LuaJIT ffi-allocated objects, such as the pointer returned by <code>ffi.new</code>.</p>
+<div class="markdown-alert markdown-alert-warning"><p class="markdown-alert-title"><svg class="octicon octicon-alert mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"></path></svg>Warning</p><p>Even though we can technically send graphics objects such as <code>love.Canvas</code> and <code>love.Canvas</code>, we <strong>cannot use them in any way inside a worker</strong>. Any <code>love.graphics</code> related object is off-limits, including but not limited to <code>love.Image</code>, <code>love.Graphics</code>, <code>love.SpriteBatch</code>, <code>love.Particlesystem</code>, <code>love.Mesh</code>, and <code>love.GraphicsBuffer</code>. If we try to use these objects, LÖVE may crash or error.</p>
+</div>
+<p>To get a better feeling of which objects are allowed under the above ruless, we will go through some examples:</p>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create a channel for data transmission</span>
+<span class="token keyword">local</span> channel <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newChannel</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token string">"str"</span><span class="token punctuation">)</span> <span class="token comment">-- `string`: ALLOWED</span>
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token number">1234</span><span class="token punctuation">)</span> <span class="token comment">-- `number`: ALLOWED</span>
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span><span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">-- `table`: ALLOWED</span>
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span>love<span class="token punctuation">.</span>math<span class="token punctuation">.</span><span class="token function">newRandomNumberGenerator</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token comment">-- `love.Object`: ALLOWED</span>
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token keyword">nil</span><span class="token punctuation">)</span> <span class="token comment">-- `nil`: ALLOWED</span>
+
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token keyword">function</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">return</span> <span class="token number">1234</span> <span class="token keyword">end</span><span class="token punctuation">)</span> <span class="token comment">-- DISALLOWED: `function`</span>
+
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    hash <span class="token operator">=</span> <span class="token number">0x0231</span><span class="token punctuation">,</span>
+    native <span class="token operator">=</span> love<span class="token punctuation">.</span>math<span class="token punctuation">.</span><span class="token function">newByteData</span><span class="token punctuation">(</span><span class="token number">2048</span><span class="token punctuation">)</span><span class="token punctuation">,</span>
+    slots <span class="token operator">=</span> <span class="token punctuation">{</span>
+        <span class="token punctuation">{</span> <span class="token keyword">true</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token punctuation">{</span> <span class="token keyword">false</span> <span class="token punctuation">}</span><span class="token punctuation">,</span>
+        <span class="token punctuation">{</span> <span class="token keyword">true</span> <span class="token punctuation">}</span>
+    <span class="token punctuation">}</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span><span class="token comment">-- table with only `number`, `love.Object`, `boolean`, `table`: ALLOWED</span>
+
+<span class="token comment">-- create an OOP-style object</span>
+<span class="token keyword">local</span> object <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+object<span class="token punctuation">.</span>name <span class="token operator">=</span> <span class="token string">"foo"</span>
+<span class="token keyword">function</span> object<span class="token punctuation">:</span><span class="token function">initialize</span><span class="token punctuation">(</span><span class="token punctuation">)</span>  
+    <span class="token comment">-- ...</span>
+<span class="token keyword">end</span>
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span>object<span class="token punctuation">)</span> <span class="token comment">-- DISALLOWED: table contains `function`</span>
+</code></pre>
+<p>Hopefully this elucidates these rules. In summary, message can be any of the plain data types, or a table that only contains plain data types, or tables that only contain plain data types, and so on, recursively.</p>
+<p>Let's go through some edge cases that may not be immediately obvious:</p>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create a `love.Thread`</span>
+<span class="token keyword">local</span> thread <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"worker.lua"</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- create two `love.Channel`</span>
+<span class="token keyword">local</span> main2worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newChannel</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+<span class="token keyword">local</span> worker2main <span class="token operator">=</span> love<span class="token punctuation">,</span>thread<span class="token punctuation">.</span><span class="token function">newChannel</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- push all inside a table:</span>
+main2worker<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    thread<span class="token punctuation">,</span> 
+    main2worker<span class="token punctuation">,</span> 
+    worker2main
+<span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">-- ALLOWED</span>
+</code></pre>
+<p>This is allowed, as the table only contains love objects, even if those objects are the thread or channel itself.</p>
+<p>Another one:</p>
+<h5 id="main.lua-6" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-6">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- create an OOP-style type that has a function</span>
+<span class="token keyword">local</span> Type <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+Type<span class="token punctuation">.</span>name <span class="token operator">=</span> <span class="token string">"Type"</span>
+<span class="token keyword">function</span> Type<span class="token punctuation">:</span><span class="token function">initialize</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token comment">-- ...</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">-- create an empty table, it does not have any functions</span>
+<span class="token keyword">local</span> object <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+<span class="token comment">-- set the objects metatable to the type</span>
+<span class="token function">setmetatable</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    name <span class="token operator">=</span> <span class="token string">"Object"</span>
+<span class="token punctuation">}</span><span class="token punctuation">,</span> <span class="token punctuation">{</span>
+    __index <span class="token operator">=</span> Type
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+object<span class="token punctuation">:</span><span class="token function">initialize</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- works now</span>
+
+<span class="token comment">-- print object's type from main</span>
+<span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"main says type is "</span><span class="token punctuation">,</span> <span class="token function">getmetatable</span><span class="token punctuation">(</span>object<span class="token punctuation">)</span><span class="token punctuation">.</span>__index<span class="token punctuation">)</span>
+
+<span class="token comment">-- push it to a channel</span>
+love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"main2worker"</span><span class="token punctuation">)</span><span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span>object<span class="token punctuation">)</span>
+</code></pre>
+<p>This is the typical paradigm used by Lua OOP-style object system. The <code>__index</code> metamethod is set to the type table. Is this allowed to be a message?</p>
+<h5 id="worker.lua-6" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua-6">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- ALLOWED: object can be send and received</span>
+<span class="token keyword">local</span> object <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"main2worker"</span><span class="token punctuation">)</span><span class="token punctuation">:</span><span class="token function">demand</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- print object's from worker</span>
+<span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"worker says type is "</span><span class="token punctuation">,</span> <span class="token function">getmetatable</span><span class="token punctuation">(</span>object<span class="token punctuation">)</span><span class="token punctuation">.</span>__index<span class="token punctuation">.</span>name<span class="token punctuation">)</span>
+</code></pre>
+<pre><code>Error in Thread error (Thread: 0x01c928a3be70)
+
+worker.lua:2: attempt to index a nil value
+</code></pre>
+<p>It is allowed to be send, but we do get a worker-side error in the last line when trying to access the objects metatable we realize <code>push</code> stripped it, so <code>initialize</code> is <code>nil</code>, causing the above error. <strong>Metatables are stripped upon sending</strong>.</p>
+<div class="markdown-alert markdown-alert-caution"><p class="markdown-alert-title"><svg class="octicon octicon-stop mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>Caution</p><p>Any <code>love.Object</code> is sent <strong>by-reference</strong>, so both the main and worker have access to the same C++-side object (LÖVE uses C++ internally). Any other kind of data is sent <strong>by-value</strong>, meaning it will be <strong>deep-copied</strong> automatically. We can only reference the same object in memory in both main and any worker if it was specifically created using a LÖVE function, such as <code>love.data.newImageData</code>.</p>
+</div>
+<h2 id="2.3-common-use-cases-for-thread" tabindex="-1">2.3 Common Use Cases for <code>Thread</code> <a class="anchor" href="#2.3-common-use-cases-for-thread">#</a></h2>
+<p>Not allowing functions, metatables, not sharing any scope with main, and entire modules like <code>love.graphics</code> and <code>love.window</code> being unavaiable to use imposes heavy limitations on what situations threads are actually useful for. What are they good for then? Valid and recommended usage cases of threads include the following:</p>
+<ul>
+<li><strong>isolating a process inside a worker</strong>, making it impossible to crash main. For example reading a user-supplied file, or requesting a resource using <code>http</code></li>
+<li><strong>running a process at a higher refresh rate than main</strong>. For example at 240Hz (240 times per second), instead of usual vsync'd 60Hz (60 times per second, at 60fps). This is commonly required for things like music playback. Workers can run at any refresh rate they want.</li>
+<li><strong>distributing a large number of small tasks to multpile workers <a href="https://en.wikipedia.org/wiki/Embarrassingly_parallel">in parallel</a></strong></li>
+</ul>
+<p>This latter usecase can give huge performance gains if implemented well. For example, when loading a large number of image or sound files, we can distribute them among 8 threads. This distribution happens by sending a message to any worker currently not doing anything else. This message contains information on file to load. Any free worker can pick up that message, load that file, then send the loaded <code>SoundData</code>, <code>ByteData</code>, or <code>ImageData</code> back to main. We remember that  <code>love.graphics.newImage</code> and can <strong>not</strong> be called in a worker to load a texture.
+In main, after having send the message to request the data, we check every frame if any of the requested data has arrived yet. We do not block and sleep until data is received, we simply check every frame, going &quot;is it there yet?&quot; using <code>channel:pop</code>. If this call returns nil, no data is ready yet.
+Since we distribute the tasks of loading a large number of separate data among 8 threads, the time until that data is done loading and main has received it is about 8 times less than if we loaded all that data in main. If the user has a big CPU with 16 cores, it could be up to 16 times faster! Usually very high thread counts <code>&gt;8</code> come with deminishing returns, and are not recommend. We can check the actual number of cores a users CPU has using <code>love.system.getProcessorCount</code>.</p>
+<p>Even if it is not exactly 8 times faster, it will stil be a many-fold increase in performance. This is the power of threads, doing a large number of small tasks very fast.</p>
+<p>The &quot;sending data to any available thread&quot; architecture will be implemented as the conclusion to this chapter. The message passing system using <code>Channel</code> <code>pop</code> and <code>demand</code> is perfectly suited to implement what is called a <a href="https://en.wikipedia.org/wiki/Thread_pool">thread pool</a>. This is the object that achieves &quot;send a small task to any non-busy thread&quot; automatically, meaning all the programmer has to do is simply request tasks, then check if they are done periodically.</p>
+<h2 id="3.0-a-practical-example" tabindex="-1">3.0 A Practical Example <a class="anchor" href="#3.0-a-practical-example">#</a></h2>
+<p>Our goal is the following: we want to create <code>N</code> threads and start them. We then send a number of requests to these threads using <code>Channel</code> messages. Any thread that is currently not doing a task should pick up the message, start the task, load the data (though it can be any task unrelated to <code>love.graphics</code>), then send a response message back to main. This response contains the loaded data. Main will then check which data has arrived each frame, after which it can be treated just as one would using LÖVE fully synchronously.</p>
+<p>Since messages are crucial to our architecture, we need to decide on a number of <strong>message types</strong>. This list of types needs to be known to both main and all workers.</p>
+<p>All messages will have the following form</p>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token keyword">local</span> message <span class="token operator">=</span> <span class="token punctuation">{</span>
+    type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>EXAMPLE_MESSAGE<span class="token punctuation">,</span>
+    <span class="token comment">-- additional data here</span>
+<span class="token punctuation">}</span>
+</code></pre>
+<p>We declare the following message types, where the comments document what the &quot;additional data&quot; is for a message with that <code>type</code>. For example</p>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- worker -> main: error occurred during loading</span>
+ERROR <span class="token operator">=</span> <span class="token string">"ERROR"</span> <span class="token comment">--[[
+    type : MessageType,
+    id : Number
+    error : String
+]]</span>
+</code></pre>
+<p>Means this message will be sent from a worker to main, and it always has the following members:</p>
+<pre><code class="language-lua"><span data-attrs=""></span>channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    type <span class="token operator">=</span> MesageType<span class="token punctuation">.</span>ERROR<span class="token punctuation">,</span> <span class="token comment">-- "ERROR"</span>
+    id <span class="token operator">=</span> <span class="token number">32</span><span class="token punctuation">,</span>
+    error <span class="token operator">=</span> <span class="token string">"Example Error Message"</span>
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+</code></pre>
+<h5 id="message_type.lua" tabindex="-1"><code>message_type.lua</code> <a class="anchor" href="#message_type.lua">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">--- @enum MessageTypes</span>
+<span class="token keyword">local</span> MessageType <span class="token operator">=</span> <span class="token punctuation">{</span>
+    <span class="token comment">-- main -> worker: request loading of data</span>
+    REQUEST <span class="token operator">=</span> <span class="token string">"REQUEST"</span> <span class="token comment">--[[
+        type : MessageType
+        path : String
+    ]]</span><span class="token punctuation">,</span>
+    
+    <span class="token comment">-- worker -> main: data loading done, deliver data</span>
+    ANSWER <span class="token operator">=</span> <span class="token string">"ANSWER"</span> <span class="token comment">--[[
+        type : MessageType,
+        id : Number -- unique thread id
+        path : String
+        data : love.SoundData
+    ]]</span><span class="token punctuation">,</span>
+    
+    <span class="token comment">-- worker -> main: error occurred during loading</span>
+    ERROR <span class="token operator">=</span> <span class="token string">"ERROR"</span> <span class="token comment">--[[
+        type : MessageType,
+        id : Number
+        error : String
+    ]]</span><span class="token punctuation">,</span>
+    
+    <span class="token comment">-- main -> worker: request threadpool shut down</span>
+    SHUTDOWN <span class="token operator">=</span> <span class="token string">"SHUTDOWN"</span> <span class="token comment">--[[
+        type : MessageType
+    ]]</span><span class="token punctuation">,</span>
+    
+    <span class="token comment">-- worker -> main: shutdown finished</span>
+    SHUTDOWN_RESPONSE <span class="token operator">=</span> <span class="token string">"SHUTDOWN_RESPONSE"</span> <span class="token comment">--[[
+        type : MessageType
+        id : Number
+    ]]</span>
+<span class="token punctuation">}</span>
+
+<span class="token keyword">return</span> MessageType
+</code></pre>
+<p>With the message formats settled, following is a full implementation of a <code>ThreadPool</code>. This code is quite complex, readers to go through it multiple times over to study it. If that is an unattractive option, we can simply just copy-paste this thread pool into any project. We can customize it by adding custom message types and message handlers, allowing this architecture to be used in any project.</p>
+<h4 id="thread_pool.lua" tabindex="-1"><code>thread_pool.lua</code> <a class="anchor" href="#thread_pool.lua">#</a></h4>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token keyword">local</span> MessageType <span class="token operator">=</span> require <span class="token string">"message_type"</span> <span class="token comment">-- import message type enum from `message_type.lua`</span>
+<span class="token keyword">local</span> ThreadPool <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+<span class="token comment">--- @brief create a new thread pool</span>
+<span class="token comment">--- @param count number number of threads, optional</span>
+<span class="token keyword">function</span> ThreadPool<span class="token punctuation">.</span><span class="token function">new</span><span class="token punctuation">(</span>count<span class="token punctuation">)</span>
+    <span class="token keyword">if</span> count <span class="token operator">==</span> <span class="token keyword">nil</span> <span class="token keyword">then</span>
+        <span class="token comment">-- if not specified, use as many threads as the user has cores</span>
+        count <span class="token operator">=</span> math<span class="token punctuation">.</span><span class="token function">max</span><span class="token punctuation">(</span><span class="token number">1</span><span class="token punctuation">,</span> love<span class="token punctuation">.</span>system<span class="token punctuation">.</span><span class="token function">getProcessorCount</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">-</span> <span class="token number">1</span> <span class="token punctuation">)</span>
+    <span class="token keyword">end</span>
+
+    <span class="token function">assert</span><span class="token punctuation">(</span><span class="token function">type</span><span class="token punctuation">(</span>count<span class="token punctuation">)</span> <span class="token operator">==</span> <span class="token string">"number"</span><span class="token punctuation">,</span> <span class="token string">"In ThreadPool.new: for argument #1: number expected"</span><span class="token punctuation">)</span>
+
+    <span class="token keyword">local</span> self <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span>
+
+    <span class="token comment">-- list of threads</span>
+    self<span class="token punctuation">.</span>threads <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span> <span class="token comment">-- Table&lt;love.Thread></span>
+
+    <span class="token comment">-- shared channel: main -> worker</span>
+    self<span class="token punctuation">.</span>main2worker <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newChannel</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+    <span class="token comment">-- shared channel: worker -> main</span>
+    self<span class="token punctuation">.</span>worker2main <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newChannel</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+    <span class="token comment">-- storage for data, will be filled when worker responds</span>
+    self<span class="token punctuation">.</span>data <span class="token operator">=</span> <span class="token punctuation">{</span><span class="token punctuation">}</span> <span class="token comment">-- Table&lt;Path, ImageData></span>
+
+    <span class="token comment">-- create the threads</span>
+    <span class="token keyword">for</span> i <span class="token operator">=</span> <span class="token number">1</span><span class="token punctuation">,</span> count <span class="token keyword">do</span>
+        <span class="token keyword">local</span> thread <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">newThread</span><span class="token punctuation">(</span><span class="token string">"thread_pool_worker.lua"</span><span class="token punctuation">)</span>
+        table<span class="token punctuation">.</span><span class="token function">insert</span><span class="token punctuation">(</span>self<span class="token punctuation">.</span>threads<span class="token punctuation">,</span> thread<span class="token punctuation">)</span>
+    <span class="token keyword">end</span>
+
+    <span class="token comment">-- start the threads, they will idle until a job is received</span>
+    <span class="token keyword">for</span> id<span class="token punctuation">,</span> thread <span class="token keyword">in</span> <span class="token function">ipairs</span><span class="token punctuation">(</span>self<span class="token punctuation">.</span>threads<span class="token punctuation">)</span> <span class="token keyword">do</span>
+        thread<span class="token punctuation">:</span><span class="token function">start</span><span class="token punctuation">(</span>
+            self<span class="token punctuation">.</span>main2worker<span class="token punctuation">,</span>
+            self<span class="token punctuation">.</span>worker2main<span class="token punctuation">,</span>
+            id <span class="token comment">-- unique thread id</span>
+        <span class="token punctuation">)</span> <span class="token comment">-- forward channels to threads</span>
+    <span class="token keyword">end</span>
+
+    <span class="token keyword">return</span> <span class="token function">setmetatable</span><span class="token punctuation">(</span>self<span class="token punctuation">,</span> <span class="token punctuation">{</span>
+        __index <span class="token operator">=</span> ThreadPool
+    <span class="token punctuation">}</span><span class="token punctuation">)</span> <span class="token comment">-- classic OOP idiom</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">--- @brief request data to be loaded</span>
+<span class="token comment">--- @param path string full path to data file</span>
+<span class="token keyword">function</span> ThreadPool<span class="token punctuation">:</span><span class="token function">request</span><span class="token punctuation">(</span>path<span class="token punctuation">)</span>
+    <span class="token function">assert</span><span class="token punctuation">(</span><span class="token function">type</span><span class="token punctuation">(</span>path<span class="token punctuation">)</span> <span class="token operator">==</span> <span class="token string">"string"</span><span class="token punctuation">,</span> <span class="token string">"In ThreadPool.request: for argument #1: string expected"</span><span class="token punctuation">)</span>
+
+    self<span class="token punctuation">.</span>main2worker<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+        type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>REQUEST<span class="token punctuation">,</span>
+        path <span class="token operator">=</span> path<span class="token punctuation">,</span>
+        datatype <span class="token operator">=</span> <span class="token string">"SoundData"</span>
+    <span class="token punctuation">}</span><span class="token punctuation">)</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">--- @brief</span>
+<span class="token comment">--- @param path string full path to data file</span>
+<span class="token comment">--- @param clear boolean whether the threadpool should release the reference to the data</span>
+<span class="token comment">--- @return love.Data? may be nil if data is not yet read</span>
+<span class="token keyword">function</span> ThreadPool<span class="token punctuation">:</span><span class="token function">get</span><span class="token punctuation">(</span>path<span class="token punctuation">,</span> clear<span class="token punctuation">)</span>
+    <span class="token function">assert</span><span class="token punctuation">(</span><span class="token function">type</span><span class="token punctuation">(</span>path<span class="token punctuation">)</span> <span class="token operator">==</span> <span class="token string">"string"</span><span class="token punctuation">,</span> <span class="token string">"In ThreadPool.get: for argument #1: string expected"</span><span class="token punctuation">)</span>
+    <span class="token keyword">local</span> data <span class="token operator">=</span> self<span class="token punctuation">.</span>data<span class="token punctuation">[</span>path<span class="token punctuation">]</span> <span class="token comment">-- may be nil</span>
+
+    <span class="token comment">-- if data is ready and `clear` is set, release reference to the data</span>
+    <span class="token keyword">if</span> data <span class="token operator">~=</span> <span class="token keyword">nil</span> <span class="token keyword">and</span> clear <span class="token operator">==</span> <span class="token keyword">true</span> <span class="token keyword">then</span>
+        self<span class="token punctuation">.</span>data<span class="token punctuation">[</span>path<span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token keyword">nil</span>
+    <span class="token keyword">end</span>
+  
+    <span class="token keyword">return</span> data <span class="token comment">-- return data, or nil if not ready</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">--- @brief work through all received messages this frame</span>
+<span class="token keyword">function</span> ThreadPool<span class="token punctuation">:</span><span class="token function">update</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token comment">-- while at least one message in is channel, switch on message type</span>
+    <span class="token keyword">while</span> self<span class="token punctuation">.</span>worker2main<span class="token punctuation">:</span><span class="token function">getCount</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token operator">></span> <span class="token number">0</span> <span class="token keyword">do</span>
+        <span class="token comment">-- get the current message</span>
+        <span class="token keyword">local</span> message <span class="token operator">=</span> self<span class="token punctuation">.</span>worker2main<span class="token punctuation">:</span><span class="token function">pop</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- `pop`, **not** `demand`, do not stall main</span>
+        <span class="token keyword">if</span> <span class="token function">type</span><span class="token punctuation">(</span>message<span class="token punctuation">)</span> <span class="token operator">==</span> <span class="token string">"table"</span> <span class="token keyword">then</span>
+            <span class="token keyword">if</span> message<span class="token punctuation">.</span>type <span class="token operator">==</span> MessageType<span class="token punctuation">.</span>ANSWER <span class="token keyword">then</span>
+                <span class="token comment">-- if answer request, log data to be received with `get`</span>
+                self<span class="token punctuation">.</span>data<span class="token punctuation">[</span>message<span class="token punctuation">.</span>path<span class="token punctuation">]</span> <span class="token operator">=</span> message<span class="token punctuation">.</span>data
+            <span class="token keyword">elseif</span> message<span class="token punctuation">.</span>type <span class="token operator">==</span> MessageType<span class="token punctuation">.</span>ERROR <span class="token keyword">then</span>
+                <span class="token comment">-- if worker errors, forward error to main and rethrow</span>
+                <span class="token function">print</span><span class="token punctuation">(</span><span class="token string">"In ThreadPool.update: thread #"</span> <span class="token operator">..</span> message<span class="token punctuation">.</span>id <span class="token operator">..</span> <span class="token string">" errored with "</span> <span class="token operator">..</span> message<span class="token punctuation">.</span>error <span class="token operator">..</span> <span class="token string">"\n"</span><span class="token punctuation">)</span>
+            <span class="token keyword">elseif</span> message<span class="token punctuation">.</span>type <span class="token operator">==</span> MessageType<span class="token punctuation">.</span>SHUTDOWN_RESPONSE <span class="token keyword">then</span>
+                <span class="token comment">-- noop</span>
+            <span class="token keyword">else</span>
+                <span class="token comment">-- else, malformed message.type or wrong message type for worker -> main</span>
+                <span class="token function">error</span><span class="token punctuation">(</span><span class="token string">"In ThreadPool.update: unhandled message type "</span> <span class="token operator">..</span> <span class="token function">tostring</span><span class="token punctuation">(</span>message<span class="token punctuation">.</span>type<span class="token punctuation">)</span><span class="token punctuation">)</span>
+            <span class="token keyword">end</span>
+        <span class="token keyword">else</span>
+            <span class="token comment">-- else, message was not a table</span>
+            <span class="token function">error</span><span class="token punctuation">(</span><span class="token string">"In ThreadPool.update: unhandled message: message is not a table"</span><span class="token punctuation">)</span>
+        <span class="token keyword">end</span>
+    <span class="token keyword">end</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">--- @brief request irreversible shutdown of all workers</span>
+<span class="token keyword">function</span> ThreadPool<span class="token punctuation">:</span><span class="token function">shutdown</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    <span class="token comment">-- push n shutdown messages, one for each thread</span>
+    <span class="token keyword">for</span> _ <span class="token keyword">in</span> <span class="token function">ipairs</span><span class="token punctuation">(</span>self<span class="token punctuation">.</span>threads<span class="token punctuation">)</span> <span class="token keyword">do</span>
+        self<span class="token punctuation">.</span>main2worker<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+            type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>SHUTDOWN
+        <span class="token punctuation">}</span><span class="token punctuation">)</span>
+    <span class="token keyword">end</span>
+<span class="token keyword">end</span>
+
+<span class="token keyword">return</span> ThreadPool
+</code></pre>
+<h5 id="thread_pool_worker.lua" tabindex="-1"><code>thread_pool_worker.lua</code> <a class="anchor" href="#thread_pool_worker.lua">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- include shared message types</span>
+<span class="token keyword">local</span> MessageType <span class="token operator">=</span> require <span class="token string">"message_type"</span>
+
+<span class="token comment">-- include necessary love modules</span>
+require <span class="token string">"love.sound"</span>
+
+<span class="token comment">-- retrieve channels from thread:start</span>
+<span class="token keyword">local</span> main2worker<span class="token punctuation">,</span> worker2main<span class="token punctuation">,</span> id <span class="token operator">=</span> <span class="token punctuation">...</span>
+
+<span class="token comment">-- shutdown mode, once enabled, return if no messages left</span>
+<span class="token keyword">local</span> shutdownActive <span class="token operator">=</span> <span class="token keyword">false</span>
+
+<span class="token comment">-- infinitely wait for messages until shutdown is received</span>
+<span class="token keyword">while</span> <span class="token keyword">not</span> shutdownActive <span class="token keyword">do</span>
+    <span class="token comment">-- get current message</span>
+    <span class="token keyword">local</span> message <span class="token operator">=</span> main2worker<span class="token punctuation">:</span><span class="token function">demand</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- `demand`, not `pop`. worker should stall</span>
+  
+    <span class="token comment">-- switch on message type</span>
+    <span class="token keyword">if</span> <span class="token function">type</span><span class="token punctuation">(</span>message<span class="token punctuation">)</span> <span class="token operator">==</span> <span class="token string">"table"</span> <span class="token keyword">then</span>
+        <span class="token keyword">if</span> message<span class="token punctuation">.</span>type <span class="token operator">==</span> MessageType<span class="token punctuation">.</span>REQUEST <span class="token keyword">then</span>
+            <span class="token comment">-- data request, load data and send back</span>
+            <span class="token keyword">local</span> success<span class="token punctuation">,</span> error_or_data <span class="token operator">=</span> <span class="token function">pcall</span><span class="token punctuation">(</span>love<span class="token punctuation">.</span>sound<span class="token punctuation">.</span>newSoundData<span class="token punctuation">,</span> message<span class="token punctuation">.</span>path<span class="token punctuation">)</span>
+            <span class="token keyword">if</span> success <span class="token keyword">then</span>
+                <span class="token comment">-- load succeeded: send data</span>
+                worker2main<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+                    type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>ANSWER<span class="token punctuation">,</span>
+                    id <span class="token operator">=</span> id<span class="token punctuation">,</span>
+                    data <span class="token operator">=</span> error_or_data<span class="token punctuation">,</span>
+                    path <span class="token operator">=</span> message<span class="token punctuation">.</span>path
+                <span class="token punctuation">}</span><span class="token punctuation">)</span>
+            <span class="token keyword">else</span>
+                <span class="token comment">-- load failed: send error</span>
+                worker2main<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+                    type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>ERROR<span class="token punctuation">,</span>
+                    id <span class="token operator">=</span> id<span class="token punctuation">,</span>
+                    error <span class="token operator">=</span> error_or_data
+                <span class="token punctuation">}</span><span class="token punctuation">)</span>
+            <span class="token keyword">end</span>
+        <span class="token keyword">elseif</span> message<span class="token punctuation">.</span>type <span class="token operator">==</span> MessageType<span class="token punctuation">.</span>SHUTDOWN <span class="token keyword">then</span>
+             <span class="token comment">-- enter shutdown mode</span>
+             shutdownActive <span class="token operator">=</span> <span class="token keyword">true</span>
+        <span class="token keyword">else</span>
+            <span class="token comment">-- unhandled message type, respond with error</span>
+            worker2main<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+                type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>ERROR<span class="token punctuation">,</span>
+                id <span class="token operator">=</span> id<span class="token punctuation">,</span>
+                error <span class="token operator">=</span> <span class="token string">"Unhandled message type: "</span> <span class="token operator">..</span> <span class="token function">tostring</span><span class="token punctuation">(</span>message<span class="token punctuation">.</span>type<span class="token punctuation">)</span>
+            <span class="token punctuation">}</span><span class="token punctuation">)</span>
+        <span class="token keyword">end</span>
+    <span class="token keyword">else</span>
+        <span class="token comment">-- malformed message, respond with error</span>
+        worker2main<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+            type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>ERROR<span class="token punctuation">,</span>
+            id <span class="token operator">=</span> id<span class="token punctuation">,</span>
+            error <span class="token operator">=</span> <span class="token string">"Message is not a table"</span>
+        <span class="token punctuation">}</span><span class="token punctuation">)</span>
+    <span class="token keyword">end</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">-- thread is exiting, send shutdown message</span>
+worker2main<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span><span class="token punctuation">{</span>
+    type <span class="token operator">=</span> MessageType<span class="token punctuation">.</span>SHUTDOWN_RESPONSE<span class="token punctuation">,</span>
+    id <span class="token operator">=</span> id
+<span class="token punctuation">}</span><span class="token punctuation">)</span>
+
+<span class="token keyword">return</span> <span class="token comment">-- exit the worker</span>
+</code></pre>
+<p>Where <code>pcall</code> is used to safely call <code>love.sound.newSoundData</code>, which could error. It is important to make sure no function in a worker can ever actually error and halt the workers execution.</p>
+<p>Let's try our thread pool out:</p>
+<h5 id="main.lua-7" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-7">#</a></h5>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token keyword">local</span> ThreadPool <span class="token operator">=</span> require <span class="token string">"thread_pool"</span> <span class="token comment">-- `thread_pool.lua`</span>
+
+<span class="token comment">-- instance thread pool</span>
+<span class="token keyword">local</span> pool <span class="token operator">=</span> ThreadPool<span class="token punctuation">.</span><span class="token function">new</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- path to data if loaded, false otherwise</span>
+<span class="token keyword">local</span> paths <span class="token operator">=</span> <span class="token punctuation">{</span>
+    <span class="token punctuation">[</span><span class="token string">"path/to/resource.mp3"</span><span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token keyword">false</span><span class="token punctuation">,</span>
+    <span class="token punctuation">[</span><span class="token string">"path/to/other.mp3"</span><span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token keyword">false</span><span class="token punctuation">,</span>
+    <span class="token comment">-- ...</span>
+<span class="token punctuation">}</span>
+
+<span class="token comment">-- request all data, thread pool will slowly work through them</span>
+<span class="token keyword">for</span> path<span class="token punctuation">,</span> _ <span class="token keyword">in</span> <span class="token function">pairs</span><span class="token punctuation">(</span>paths<span class="token punctuation">)</span> <span class="token keyword">do</span>
+    pool<span class="token punctuation">:</span><span class="token function">request</span><span class="token punctuation">(</span>path<span class="token punctuation">)</span>
+<span class="token keyword">end</span>
+
+love<span class="token punctuation">.</span>update <span class="token operator">=</span> <span class="token keyword">function</span><span class="token punctuation">(</span>dt<span class="token punctuation">)</span>
+    pool<span class="token punctuation">:</span><span class="token function">update</span><span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token comment">-- handle all received messages this frame</span>
+
+    <span class="token keyword">for</span> path<span class="token punctuation">,</span> ready <span class="token keyword">in</span> <span class="token function">pairs</span><span class="token punctuation">(</span>paths<span class="token punctuation">)</span> <span class="token keyword">do</span>
+      <span class="token comment">-- if not yet loaded</span>
+      <span class="token keyword">if</span> ready <span class="token operator">==</span> <span class="token keyword">false</span> <span class="token keyword">then</span>
+            <span class="token comment">-- check if loading done</span>
+            <span class="token keyword">local</span> data <span class="token operator">=</span> pool<span class="token punctuation">:</span><span class="token function">get</span><span class="token punctuation">(</span>path<span class="token punctuation">)</span>
+            <span class="token keyword">if</span> data <span class="token operator">~=</span> <span class="token keyword">nil</span> <span class="token keyword">then</span>
+                <span class="token comment">-- if data is ready, this is sound data</span>
+                paths<span class="token punctuation">[</span>path<span class="token punctuation">]</span> <span class="token operator">=</span> data
+            <span class="token keyword">else</span>
+                <span class="token comment">-- else it is not yet ready</span>
+            <span class="token keyword">end</span>
+        <span class="token keyword">end</span>
+    <span class="token keyword">end</span>
+<span class="token keyword">end</span>
+</code></pre>
+<p>We see that this a fully functional thread pool that can crunch through thousands of audio files in seconds. Even though it is only about 150 lines. It is easy to extend this thread pool by adding more message types, or by changing hat exact behavior is triggered by <code>&quot;REQUEST&quot;</code> in <code>thread_pool_worker.lua</code>.</p>
+<p>Asynchronous programming is an incredibly deep topic, and we have only touched the surface. Because of it's complexity and proneness to errors, it is one of the most skillful fields in programming. Hopefully this chapter gave use enough knowledge to at least use threads in LÖVE specifically. We can properly learn the entire field by studying threads in another language at a later time.</p>
+<hr>
+<h3 id="4.0-addendum" tabindex="-1">4.0 Addendum <a class="anchor" href="#4.0-addendum">#</a></h3>
+<div class="markdown-alert markdown-alert-caution"><p class="markdown-alert-title"><svg class="octicon octicon-stop mr-2" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>Caution</p><p>The following is for users already familiar with asynchronous programming <em>outside of LÖVE</em>. It will use terms that will not be introduced, they are assumed to be known by any read after this point</p>
+</div>
+<h3 id="4.1-using-a-channel-as-a-mutex" tabindex="-1">4.1 Using a Channel as a Mutex <a class="anchor" href="#4.1-using-a-channel-as-a-mutex">#</a></h3>
+<p>We can use a <code>love.Channel</code> as a <a href="https://en.wikipedia.org/wiki/Lock_(computer_science)">mutex</a> (also called a &quot;lock&quot; in certain languages) using <code>performAtomic</code>. While <code>performAtomic</code> is active, no object can call <code>performAtomic</code> on the same channel across all threads. Instead, if <code>performAtomic</code> on that channel is active, all other threads will block and wait for it to be free, similar to  <code>demand</code>. This means, anything inside the function provided to <code>performAtomic</code> is truly synchronous:</p>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- decalre atomic routine</span>
+<span class="token keyword">local</span> sharedObject <span class="token operator">=</span> love<span class="token punctuation">.</span>image<span class="token punctuation">.</span><span class="token function">newImageData</span><span class="token punctuation">(</span> <span class="token comment">-- ...</span>
+<span class="token keyword">local</span> callback <span class="token operator">=</span> <span class="token keyword">function</span><span class="token punctuation">(</span>shared<span class="token punctuation">)</span> 
+    <span class="token comment">-- do atomic synchronized operations here</span>
+    <span class="token comment">-- all other threads waiting on this channel will block</span>
+    shared<span class="token punctuation">:</span><span class="token function">setPixel</span><span class="token punctuation">(</span>
+        <span class="token number">4</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">,</span> <span class="token comment">-- pixel xy </span>
+        <span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">0</span><span class="token punctuation">,</span> <span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">1</span> <span class="token comment">-- rgba</span>
+    <span class="token punctuation">)</span>
+    <span class="token comment">-- we need to do this, as without it, race conditions will corrupt the image data</span>
+<span class="token keyword">end</span>
+
+<span class="token comment">-- use channel like a RAII-style mutex:</span>
+<span class="token keyword">local</span> channel <span class="token operator">=</span> love<span class="token punctuation">.</span>thread<span class="token punctuation">.</span><span class="token function">getChannel</span><span class="token punctuation">(</span><span class="token string">"imagelock"</span><span class="token punctuation">)</span>
+channel<span class="token punctuation">:</span><span class="token function">performAtomic</span><span class="token punctuation">(</span>callback<span class="token punctuation">,</span> sharedObject<span class="token punctuation">)</span>
+</code></pre>
+<h3 id="4.2-sharing-ffi-memory" tabindex="-1">4.2 Sharing FFI Memory <a class="anchor" href="#4.2-sharing-ffi-memory">#</a></h3>
+<p>Threads can share non-lua allocated memory, meaning memory allocated using <code>FFI</code> or (a C binding). <strong>Doing this is highly unsafe</strong>. Race conditions apply, any failure to synchronize by using <code>performAtomic</code> or a similar technique will result in RAM corruption, a hard crash, or the game fully seizing up. Despite this, this technique can be extremely powerful and performant. Only applications where a large amount of data that would be impractical to deep-copy through <code>Channel</code> is required should consider sharing FFI data.</p>
+<p>We cannot send a <code>cdata</code> object directly. Instead, we <strong>send over a pointer to the FFI data</strong>. We do this like so:</p>
+<h4 id="main.lua-8" tabindex="-1"><code>main.lua</code> <a class="anchor" href="#main.lua-8">#</a></h4>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- allocate shared memory</span>
+<span class="token keyword">local</span> shared <span class="token operator">=</span> ffi<span class="token punctuation">.</span><span class="token function">new</span><span class="token punctuation">(</span><span class="token string">"uint8_t[?]"</span><span class="token punctuation">,</span> <span class="token number">1024</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- cast point to integer, then send it as a number</span>
+main2worker<span class="token punctuation">:</span><span class="token function">send</span><span class="token punctuation">(</span><span class="token function">tonumber</span><span class="token punctuation">(</span>ffi<span class="token punctuation">.</span><span class="token function">cast</span><span class="token punctuation">(</span><span class="token string">"uint32_t"</span><span class="token punctuation">,</span> shared<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- main can modify memory (race conditions apply, may crash)</span>
+main2worker<span class="token punctuation">:</span><span class="token function">performAtomic</span><span class="token punctuation">(</span><span class="token keyword">function</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    shared<span class="token punctuation">[</span><span class="token number">12</span><span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token number">0x4</span>
+<span class="token keyword">end</span><span class="token punctuation">)</span>
+</code></pre>
+<h4 id="worker.lua-7" tabindex="-1"><code>worker.lua</code> <a class="anchor" href="#worker.lua-7">#</a></h4>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- retrieve integer, cast back to shared memory pointer</span>
+<span class="token keyword">local</span> shared <span class="token operator">=</span> ffi<span class="token punctuation">.</span><span class="token function">cast</span><span class="token punctuation">(</span><span class="token string">"uint8_t[?]"</span><span class="token punctuation">,</span> main2worker<span class="token punctuation">:</span><span class="token function">demand</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">)</span>
+
+<span class="token comment">-- worker can modify memory (race conditions apply, may crash)</span>
+main2worker<span class="token punctuation">:</span><span class="token function">performAtomic</span><span class="token punctuation">(</span><span class="token keyword">function</span><span class="token punctuation">(</span><span class="token punctuation">)</span>
+    shared<span class="token punctuation">[</span><span class="token number">12</span><span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token number">0x5</span>
+<span class="token keyword">end</span><span class="token punctuation">)</span>
+</code></pre>
+<p>Where we cast the array pointer to a plain number so we can send it using channels, then cast the plain number back to a pointer to reconstruct it it worker-side. Because the pointer points to the exact same address in RAM, both worker and main can modify it now.</p>
+<p>The same can also be achieved with LÖVE 12.0's <code>ByteData</code> interface, where <code>ByteData</code> is a <code>love.Object</code> and can thus be passed by-reference between threads using <code>Channel</code>:</p>
+<pre><code class="language-lua"><span data-attrs=""></span><span class="token comment">-- allocate and send data using LuaJIT FFI:</span>
+<span class="token keyword">local</span> shared <span class="token operator">=</span> ffi<span class="token punctuation">.</span><span class="token function">new</span><span class="token punctuation">(</span><span class="token string">"uint8_t[?]"</span><span class="token punctuation">,</span> <span class="token number">1024</span><span class="token punctuation">)</span> <span class="token comment">-- allocate 1024 bytes</span>
+shared<span class="token punctuation">[</span><span class="token number">12</span><span class="token punctuation">]</span> <span class="token operator">=</span> <span class="token number">0x4</span> <span class="token comment">-- takes integer index, not byte offset</span>
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span>shared<span class="token punctuation">)</span> <span class="token comment">-- will error</span>
+
+<span class="token comment">-- allocate and send data using `love.ByteData`:</span>
+<span class="token keyword">local</span> shared <span class="token operator">=</span> love<span class="token punctuation">.</span>data<span class="token punctuation">.</span><span class="token function">newBytedata</span><span class="token punctuation">(</span>ffi<span class="token punctuation">.</span><span class="token function">sizeof</span><span class="token punctuation">(</span><span class="token string">"uint8_t"</span><span class="token punctuation">)</span> <span class="token operator">*</span> <span class="token number">1024</span><span class="token punctuation">)</span>
+shared<span class="token punctuation">:</span><span class="token function">setUInt8</span><span class="token punctuation">(</span><span class="token number">8</span> <span class="token operator">*</span> <span class="token number">12</span><span class="token punctuation">,</span> <span class="token number">0x4</span><span class="token punctuation">)</span> <span class="token comment">-- `set*` takes byte offset, not index</span>
+channel<span class="token punctuation">:</span><span class="token function">push</span><span class="token punctuation">(</span>shared<span class="token punctuation">)</span> <span class="token comment">-- will work</span>
+</code></pre>
+<p>Where <code>ByteData</code>s new <code>set*</code> methods have no synchronization, race conditions apply and a mutex should be used when modifying them. We can also retreive a regular FFI pointer from the love <code>ByteData</code> instance using <code>getFFIPointer</code>.</p>
 
 
 <footer class="guide-footer">
@@ -310,6 +1119,8 @@
 
   <p>By:
   
+      <em>clemapfel</em>
+    
   </p>
 </footer>
       </article>

@@ -20,20 +20,8 @@
       },
     
       {
-        "title": "Stencil states",
-        "url": "/guides/advanced/stencil-states/",
-        "abstract": ""
-      },
-    
-      {
         "title": "Stencils",
         "url": "/guides/advanced/stencils/",
-        "abstract": ""
-      },
-    
-      {
-        "title": "Threads",
-        "url": "/guides/advanced/threads/",
         "abstract": ""
       },
     
@@ -284,6 +272,12 @@
       },
     
       {
+        "title": "Threads",
+        "url": "/guides/advanced/threads/",
+        "abstract": ""
+      },
+    
+      {
         "title": "Screen resizing",
         "url": "/guides/recipes/screen-resizing/",
         "abstract": ""
@@ -316,6 +310,12 @@
       {
         "title": "Coroutines",
         "url": "/guides/lua-advanced/coroutines/",
+        "abstract": ""
+      },
+    
+      {
+        "title": "Meshes",
+        "url": "/guides/advanced/meshes/",
         "abstract": ""
       },
     

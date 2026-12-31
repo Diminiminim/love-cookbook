@@ -226,6 +226,10 @@
                       class=""
                       href="/guides/advanced/threads/"
                     >Threads</a>
+                  </li><li><a
+                      class=""
+                      href="/guides/advanced/meshes/"
+                    >Meshes</a>
                   </li></ul>
 
             </li><li class="group-header">Shaders<ul class="guides"><li><a
@@ -428,11 +432,11 @@ source<span class="token punctuation">:</span><span class="token function">stop<
 	<span class="token punctuation">)</span>
 <span class="token keyword">end</span>
 </code></pre>
-<iframe class="love-embed" id="love-iframe-440" src="/assets/love/love-js" width="300" height="300"></iframe>
+<iframe class="love-embed" id="love-iframe-899" src="/assets/love/love-js" width="300" height="300"></iframe>
 <script>
-const iframe_440 = document.getElementById('love-iframe-440');
-iframe_440.addEventListener('load', function() {
-iframe_440.contentWindow.postMessage({lua: `love.window.setMode(300, 300) 
+const iframe_899 = document.getElementById('love-iframe-899');
+iframe_899.addEventListener('load', function() {
+iframe_899.contentWindow.postMessage({lua: `love.window.setMode(300, 300) 
 local sfx = love.audio.newSource("assets/chirp.ogg", "static")
 local music = love.audio.newSource("assets/bach.ogg", "stream")
 function love.keypressed(_, scancode)

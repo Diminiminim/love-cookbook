@@ -226,6 +226,10 @@
                       class=""
                       href="/guides/advanced/threads/"
                     >Threads</a>
+                  </li><li><a
+                      class=""
+                      href="/guides/advanced/meshes/"
+                    >Meshes</a>
                   </li></ul>
 
             </li><li class="group-header">Shaders<ul class="guides"><li><a
@@ -331,11 +335,11 @@ love<span class="token punctuation">.</span>draw <span class="token operator">=<
 <span class="token keyword">end</span>
 </code></pre>
 <p>If you ran the code above you'd see the the following:</p>
-<iframe class="love-embed" id="love-iframe-242" src="/assets/love/love-js" width="800" height="600"></iframe>
+<iframe class="love-embed" id="love-iframe-771" src="/assets/love/love-js" width="800" height="600"></iframe>
 <script>
-const iframe_242 = document.getElementById('love-iframe-242');
-iframe_242.addEventListener('load', function() {
-iframe_242.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
+const iframe_771 = document.getElementById('love-iframe-771');
+iframe_771.addEventListener('load', function() {
+iframe_771.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
 local button = {
  x = 10,
  y = 20,
@@ -476,11 +480,11 @@ If we add some additional code like:</p>
 <span class="token keyword">end</span>
 </code></pre>
 <p>Then anytime we click the button it'll move! You can try it out below:</p>
-<iframe class="love-embed" id="love-iframe-617" src="/assets/love/love-js" width="800" height="600"></iframe>
+<iframe class="love-embed" id="love-iframe-121" src="/assets/love/love-js" width="800" height="600"></iframe>
 <script>
-const iframe_617 = document.getElementById('love-iframe-617');
-iframe_617.addEventListener('load', function() {
-iframe_617.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
+const iframe_121 = document.getElementById('love-iframe-121');
+iframe_121.addEventListener('load', function() {
+iframe_121.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
 -- button 'object'
 local button = { 
  x = 10, y = 20, w = 100, h = 32,
@@ -656,11 +660,11 @@ love<span class="token punctuation">.</span>keypressed <span class="token operat
 </code></pre>
 <p>You can try it out below! Press 'Space' to re-create the boxes in new positions.<br>
 Any boxes that overlap will be rendered in pink - the bounding box lines are also drawn to make things clearer.</p>
-<iframe class="love-embed" id="love-iframe-12" src="/assets/love/love-js" width="800" height="600"></iframe>
+<iframe class="love-embed" id="love-iframe-117" src="/assets/love/love-js" width="800" height="600"></iframe>
 <script>
-const iframe_12 = document.getElementById('love-iframe-12');
-iframe_12.addEventListener('load', function() {
-iframe_12.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
+const iframe_117 = document.getElementById('love-iframe-117');
+iframe_117.addEventListener('load', function() {
+iframe_117.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
 -- check overlapping
 function overlapping(b1, b2)
  return b1.x1 < b2.x2 and b1.x2 > b2.x1 and b1.y1 < b2.y2 and b1.y2 > b2.y1
@@ -799,11 +803,11 @@ love<span class="token punctuation">.</span>draw <span class="token operator">=<
 <span class="token keyword">end</span>
 </code></pre>
 <p>You can try it out below here:</p>
-<iframe class="love-embed" id="love-iframe-156" src="/assets/love/love-js" width="800" height="600"></iframe>
+<iframe class="love-embed" id="love-iframe-616" src="/assets/love/love-js" width="800" height="600"></iframe>
 <script>
-const iframe_156 = document.getElementById('love-iframe-156');
-iframe_156.addEventListener('load', function() {
-iframe_156.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
+const iframe_616 = document.getElementById('love-iframe-616');
+iframe_616.addEventListener('load', function() {
+iframe_616.contentWindow.postMessage({lua: `love.window.setMode(800, 600) 
 -- check overlapping
 function overlapping(b1, b2)
  return b1.x1 < b2.x2 and b1.x2 > b2.x1 and b1.y1 < b2.y2 and b1.y2 > b2.y1
