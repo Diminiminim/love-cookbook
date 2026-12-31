@@ -138,6 +138,7 @@ end
 
 ### 0.3 Creating a Polygon Mesh using Triangulation
 
+{% raw %}
 ```lua
 -- input vertex data. format: { x1, y1, x2, y2, ... }
 local input = {
@@ -208,6 +209,7 @@ love.draw = function()
     love.graphics.pop()
 end
 ```
+{% endraw %}
 
 ---
 
